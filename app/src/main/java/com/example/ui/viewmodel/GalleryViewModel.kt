@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.data.model.AnimeArtwork
 import com.example.data.model.AnimeCategory
 import com.example.data.repository.AnimeRepository
 import com.example.data.repository.GalleryItem
@@ -21,8 +20,7 @@ data class GalleryUiState(
     val selectedCategory: AnimeCategory = AnimeCategory.ALL,
     val completedCount: Int = 0,
     val inProgressCount: Int = 0,
-    val isImporting: Boolean = false,
-    val importMessage: String? = null
+    val statusMessage: String? = null
 )
 
 class GalleryViewModel(
@@ -30,15 +28,13 @@ class GalleryViewModel(
 ) : ViewModel() {
 
     private val selectedCategory = MutableStateFlow(AnimeCategory.ALL)
-    private val isImporting = MutableStateFlow(false)
-    private val importMessage = MutableStateFlow<String?>(null)
+    private val statusMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<GalleryUiState> = combine(
         repository.galleryItems,
         selectedCategory,
-        isImporting,
-        importMessage
-    ) { items, category, importing, msg ->
+        statusMessage
+    ) { items, category, msg ->
         val filtered = if (category == AnimeCategory.ALL) {
             items
         } else {
@@ -55,8 +51,7 @@ class GalleryViewModel(
             selectedCategory = category,
             completedCount = completed,
             inProgressCount = inProgress,
-            isImporting = importing,
-            importMessage = msg
+            statusMessage = msg
         )
     }.stateIn(
         scope = viewModelScope,
@@ -68,33 +63,44 @@ class GalleryViewModel(
         selectedCategory.value = category
     }
 
-    fun importAnimeImage(uri: Uri, customTitle: String? = null, onImported: (AnimeArtwork) -> Unit) {
-        viewModelScope.launch {
-            isImporting.value = true
-            val imported = repository.importCustomAnimeImage(uri, customTitle)
-            isImporting.value = false
-            if (imported != null) {
-                onImported(imported)
-            } else {
-                importMessage.value = "Could not load the selected image. Please try another PNG or JPG."
-            }
-        }
-    }
-
-    fun clearImportMessage() {
-        importMessage.value = null
-    }
-
     fun resetProgress(artworkId: String) {
         viewModelScope.launch {
             repository.resetArtworkProgress(artworkId)
         }
     }
 
-    fun deleteImportedArtwork(artworkId: String) {
+    fun exportBackup(uri: Uri) {
         viewModelScope.launch {
-            repository.deleteImportedArtwork(artworkId)
+            try {
+                val count = repository.exportBackupToUri(uri)
+                statusMessage.value = if (count > 0) {
+                    "Backup saved for $count artwork(s)!"
+                } else {
+                    "Backup file created (no started artworks yet)."
+                }
+            } catch (e: Exception) {
+                statusMessage.value = e.message ?: "Failed to export backup."
+            }
         }
+    }
+
+    fun restoreBackup(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val count = repository.restoreBackupFromUri(uri)
+                statusMessage.value = if (count > 0) {
+                    "Restored progress for $count artwork(s)!"
+                } else {
+                    "No matching artworks found in backup file."
+                }
+            } catch (e: Exception) {
+                statusMessage.value = e.message ?: "Could not read backup file."
+            }
+        }
+    }
+
+    fun clearStatusMessage() {
+        statusMessage.value = null
     }
 
     class Factory(private val repository: AnimeRepository) : ViewModelProvider.Factory {

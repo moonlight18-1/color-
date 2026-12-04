@@ -17,10 +17,12 @@ import kotlin.random.Random
 
 object PaintByNumberEngine {
 
-    private const val MAX_DIMENSION = 760
-    private const val PAPER_COLOR = 0xFFFAF8F5.toInt()
-    private const val LINE_COLOR = 0xFF6B7280.toInt()
-    private const val HIGHLIGHT_LINE_COLOR = 0xFF4338CA.toInt()
+    private const val MAX_DIMENSION = 1024
+    private const val PAPER_COLOR = 0xFFFCFBF8.toInt()
+    private const val LINE_COLOR = 0xFF475569.toInt()
+    private const val HIGHLIGHT_LINE_COLOR = 0xFF312E81.toInt()
+    private const val STRIPE_LIGHT = 0xFFE0E7FF.toInt()
+    private const val STRIPE_DARK = 0xFFC7D2FE.toInt()
 
     suspend fun loadOrBuildPuzzle(
         context: Context,
@@ -97,10 +99,10 @@ object PaintByNumberEngine {
         val originalPixels = IntArray(totalPixels)
         source.getPixels(originalPixels, 0, width, 0, 0, width, height)
 
-        // 1. Edge-preserving smooth pass to clean gradients while keeping anime ink crisp
+        // 1. Edge-preserving smooth pass to keep anime line-art sharp while grouping gradients
         val smoothed = edgePreservingSmooth(originalPixels, width, height)
 
-        // 2. K-Means++ color quantization
+        // 2. K-Means++ rich palette quantization
         val rawPalette = extractPaletteKMeans(smoothed, difficulty.colorCount)
 
         // 3. Assign every pixel to nearest palette color
@@ -163,11 +165,11 @@ object PaintByNumberEngine {
             rawSizeOfRegion.add(tail)
         }
 
-        // 5. Merge tiny speckle regions into largest/most-adjacent neighbor
+        // 5. Merge tiny speckle regions into largest/most-adjacent neighbor for finger-friendly tapping
         val rawCount = rawColorOfRegion.size
         val parent = IntArray(rawCount) { it }
         val sizes = IntArray(rawCount) { rawSizeOfRegion[it] }
-        val minPixels = max(22, (totalPixels * difficulty.minRegionRatio).toInt())
+        val minPixels = max(28, (totalPixels * difficulty.minRegionRatio).toInt())
 
         fun findRoot(id: Int): Int {
             var x = id
@@ -178,10 +180,7 @@ object PaintByNumberEngine {
             return x
         }
 
-        // Group pixel lists per raw region for fast neighbor lookup during merging
         val (rawOffsets, rawIndices) = buildCsr(rawRegionGrid, rawCount)
-
-        // Sort raw regions ascending by size so speckles merge cleanly into larger bodies
         val sortedBySize = (0 until rawCount).sortedBy { sizes[it] }
         val neighborFreq = HashMap<Int, Int>(16)
 
@@ -215,7 +214,6 @@ object PaintByNumberEngine {
             }
 
             if (neighborFreq.isNotEmpty()) {
-                // Prefer neighbor with same or closest color if tied, or strongest boundary contact
                 var bestNeighbor = -1
                 var bestScore = -1.0
                 val rootColor = rawPalette[rawColorOfRegion[root]]
@@ -252,7 +250,6 @@ object PaintByNumberEngine {
             finalRegionGrid[i] = rootToFinalRegion[findRoot(rawRegionGrid[i])]
         }
 
-        // Compact & sort palette by luminance descending (lights -> midtones -> darks)
         val usedColorMask = BooleanArray(rawPalette.size)
         for (cIdx in finalRegionRawColor) usedColorMask[cIdx] = true
 
@@ -331,6 +328,60 @@ object PaintByNumberEngine {
         )
     }
 
+    /**
+     * Finds the best region for a finger tap, with a small 6px smart snap radius
+     * so thin hair strands or small eye highlights matching activeColorIndex are easy to tap.
+     */
+    fun findTapTargetRegion(
+        puzzle: SegmentedPuzzle,
+        filledRegions: BooleanArray,
+        activeColorIndex: Int,
+        imageX: Float,
+        imageY: Float,
+        snapRadiusPx: Int = 6
+    ): Int {
+        val w = puzzle.width
+        val h = puzzle.height
+        val cx = imageX.toInt().coerceIn(0, w - 1)
+        val cy = imageY.toInt().coerceIn(0, h - 1)
+        val directRegion = puzzle.regionGrid[cy * w + cx]
+
+        if (directRegion in 0 until puzzle.regionCount && !filledRegions[directRegion]) {
+            if (puzzle.regions[directRegion].colorIndex == activeColorIndex) {
+                return directRegion
+            }
+        }
+
+        // Smart fingertip snap: search small circular radius for an unfilled region of activeColorIndex
+        var bestRegion = -1
+        var bestDistSq = Int.MAX_VALUE
+        val maxR2 = snapRadiusPx * snapRadiusPx
+        val yMin = max(0, cy - snapRadiusPx)
+        val yMax = min(h - 1, cy + snapRadiusPx)
+        val xMin = max(0, cx - snapRadiusPx)
+        val xMax = min(w - 1, cx + snapRadiusPx)
+
+        for (ny in yMin..yMax) {
+            val dy = ny - cy
+            val row = ny * w
+            for (nx in xMin..xMax) {
+                val dx = nx - cx
+                val d2 = dx * dx + dy * dy
+                if (d2 > maxR2 || d2 >= bestDistSq) continue
+                val r = puzzle.regionGrid[row + nx]
+                if (r in 0 until puzzle.regionCount &&
+                    !filledRegions[r] &&
+                    puzzle.regions[r].colorIndex == activeColorIndex
+                ) {
+                    bestDistSq = d2
+                    bestRegion = r
+                }
+            }
+        }
+
+        return if (bestRegion != -1) bestRegion else directRegion
+    }
+
     private fun computeVisualCenter(
         regionId: Int,
         regionGrid: IntArray,
@@ -361,7 +412,6 @@ object PaintByNumberEngine {
             }
         }
 
-        // Forward chamfer pass
         for (y in 1 until padH - 1) {
             val row = y * padW
             val prevRow = (y - 1) * padW
@@ -374,7 +424,6 @@ object PaintByNumberEngine {
             }
         }
 
-        // Backward chamfer pass + max search
         var bestDist = 0
         var bestX = (minX + maxX) / 2
         var bestY = (minY + maxY) / 2
@@ -418,7 +467,7 @@ object PaintByNumberEngine {
 
     private fun edgePreservingSmooth(pixels: IntArray, width: Int, height: Int): IntArray {
         val out = IntArray(pixels.size)
-        val thresholdSq = 1350
+        val thresholdSq = 1250
         for (y in 0 until height) {
             val row = y * width
             for (x in 0 until width) {
@@ -463,8 +512,8 @@ object PaintByNumberEngine {
     }
 
     private fun extractPaletteKMeans(pixels: IntArray, targetK: Int): IntArray {
-        val sampleStep = max(1, pixels.size / 10_000)
-        val samples = ArrayList<Int>(10_500)
+        val sampleStep = max(1, pixels.size / 14_000)
+        val samples = ArrayList<Int>(14_500)
         var idx = 0
         while (idx < pixels.size) {
             samples.add(pixels[idx])
@@ -504,7 +553,7 @@ object PaintByNumberEngine {
         val sumB = LongArray(targetK)
         val counts = IntArray(targetK)
 
-        repeat(10) {
+        repeat(12) {
             sumR.fill(0)
             sumG.fill(0)
             sumB.fill(0)
@@ -527,10 +576,9 @@ object PaintByNumberEngine {
             }
         }
 
-        // Deduplicate near-identical shades so palette numbers stay distinct
         val distinct = ArrayList<Int>(targetK)
         for (c in centroids) {
-            if (distinct.none { colorDistSq(it, c) < 1600 }) {
+            if (distinct.none { colorDistSq(it, c) < 950 }) {
                 distinct.add(c)
             }
         }
@@ -581,8 +629,11 @@ object PaintByNumberEngine {
     }
 
     /**
-     * Renders or updates the interactive canvas pixel buffer.
-     * Unfilled regions matching activeColorIndex receive a subtle highlight so users can locate them.
+     * Renders the interactive canvas pixel buffer:
+     * - Filled regions reveal rich 92% true-original anime artwork + 8% palette harmony so the finished
+     *   painting matches the original illustration with full eye highlights, gradients, and shading.
+     * - Unfilled regions matching activeColorIndex render with a crisp diagonal hatch highlight so they
+     *   stand out clearly on any phone screen.
      */
     fun renderCanvasBuffer(
         puzzle: SegmentedPuzzle,
@@ -598,11 +649,9 @@ object PaintByNumberEngine {
         val regions = puzzle.regions
 
         val activeColor = if (activeColorIndex in palette.indices) palette[activeColorIndex] else PAPER_COLOR
-        val highlightTint = if (luminance(activeColor) > 0.84f) {
-            0xFFD6DCFA.toInt() // Soft periwinkle glow for very light/white swatches
-        } else {
-            blendColors(PAPER_COLOR, activeColor, 0.28f)
-        }
+        val isActiveVeryLight = luminance(activeColor) > 0.80f
+        val stripeEven = if (isActiveVeryLight) STRIPE_LIGHT else blendColors(STRIPE_LIGHT, activeColor, 0.25f)
+        val stripeOdd = if (isActiveVeryLight) STRIPE_DARK else blendColors(STRIPE_DARK, activeColor, 0.35f)
 
         for (y in 0 until h) {
             val row = y * w
@@ -616,8 +665,8 @@ object PaintByNumberEngine {
 
                 if (isFilled) {
                     val palColor = palette[regions[r].colorIndex]
-                    // Blend 72% palette color + 28% original anime shading/line-art
-                    var color = blendColors(palColor, orig[idx], 0.28f)
+                    // 92% original high-res anime pixels + 8% palette harmony -> true-to-original finish!
+                    var color = blendColors(orig[idx], palColor, 0.08f)
                     if (isBorder) {
                         val rightUnfilled = x + 1 < w && !filledRegions[grid[idx + 1]]
                         val bottomUnfilled = y + 1 < h && !filledRegions[grid[idx + w]]
@@ -631,7 +680,7 @@ object PaintByNumberEngine {
                     outPixels[idx] = when {
                         isBorder && matchesActive -> HIGHLIGHT_LINE_COLOR
                         isBorder -> LINE_COLOR
-                        matchesActive -> highlightTint
+                        matchesActive -> if (((x + y) / 6) % 2 == 0) stripeEven else stripeOdd
                         else -> PAPER_COLOR
                     }
                 }

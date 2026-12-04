@@ -4,8 +4,7 @@ enum class AnimeCategory(val displayName: String) {
     ALL("All"),
     SCHOOL("School Life"),
     PORTRAIT("Portraits"),
-    FANTASY("Fantasy"),
-    CUSTOM("My Imports")
+    FANTASY("Fantasy")
 }
 
 enum class ColoringDifficulty(
@@ -16,21 +15,21 @@ enum class ColoringDifficulty(
 ) {
     RELAXED(
         displayName = "Relaxed",
-        colorCount = 16,
-        minRegionRatio = 0.00048f,
-        description = "Larger regions for quick, cozy coloring"
+        colorCount = 20,
+        minRegionRatio = 0.00038f,
+        description = "Clean, spacious regions for relaxing mobile coloring"
     ),
     CLASSIC(
         displayName = "Classic",
-        colorCount = 24,
-        minRegionRatio = 0.00025f,
-        description = "Balanced anime shading and crisp details"
+        colorCount = 30,
+        minRegionRatio = 0.00022f,
+        description = "Rich anime colors with crisp shading & eye highlights"
     ),
     MASTER(
         displayName = "Master",
-        colorCount = 36,
-        minRegionRatio = 0.00014f,
-        description = "Rich highlights, eyes, and intricate hair strands"
+        colorCount = 45,
+        minRegionRatio = 0.00013f,
+        description = "Studio-grade gradients, reflections, and fine hair strands"
     );
 
     companion object {

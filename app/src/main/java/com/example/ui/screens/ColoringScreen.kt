@@ -48,9 +48,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Visibility
@@ -61,6 +62,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -83,9 +85,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -118,8 +120,6 @@ import com.example.ui.theme.SuccessMint
 import com.example.ui.viewmodel.ColoringScreenState
 import com.example.ui.viewmodel.ColoringViewModel
 import com.example.ui.viewmodel.FillSplashEffect
-import com.example.ui.viewmodel.HintTargetEffect
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -177,12 +177,12 @@ fun ColoringScreen(
                         strokeWidth = 3.5.dp
                     )
                     Text(
-                        text = "Preparing Anime Canvas...",
+                        text = "Preparing High-Res Anime Canvas...",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Segmenting line-art & color numbers",
+                        text = "Extracting rich anime colors & crisp regions",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -210,7 +210,6 @@ fun ColoringScreen(
 
             is ColoringScreenState.Ready -> {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Top Studio Bar
                     StudioTopBar(
                         state = s,
                         onBack = handleBack,
@@ -231,7 +230,6 @@ fun ColoringScreen(
                         }
                     )
 
-                    // Interactive Paint-by-Number Canvas
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -244,7 +242,6 @@ fun ColoringScreen(
                             onHintClick = { viewModel.locateHintRegion() }
                         )
 
-                        // Wrong color / auto-advance feedback pills
                         Column(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -268,6 +265,42 @@ fun ColoringScreen(
                                         color = MaterialTheme.colorScheme.onSecondary,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                                     )
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = s.persistentHintTarget != null && !s.showOriginalPeek,
+                                enter = fadeIn() + slideInVertically { -it },
+                                exit = fadeOut() + slideOutVertically { -it }
+                            ) {
+                                val targetNum = s.persistentHintTarget?.colorNumber ?: (s.activeColorIndex + 1)
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(999.dp),
+                                    shadowElevation = 6.dp,
+                                    border = BorderStroke(1.5.dp, Color(0xFFE11D48))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Tap the glowing #$targetNum target",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        IconButton(
+                                            onClick = { viewModel.clearHintTarget() },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Hide target marker",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -324,7 +357,6 @@ fun ColoringScreen(
                         }
                     }
 
-                    // Bottom Color Number Palette Dock
                     PaletteDock(
                         palette = s.palette,
                         activeColorIndex = s.activeColorIndex,
@@ -332,7 +364,6 @@ fun ColoringScreen(
                     )
                 }
 
-                // Celebration Overlay when 100% completed
                 if (s.isCompleted && !celebrationDismissed) {
                     CompletionCelebrationOverlay(
                         artworkTitle = s.artwork.title,
@@ -543,8 +574,14 @@ private fun InteractiveColoringCanvas(
     var activeSplash by remember { mutableStateOf<FillSplashEffect?>(null) }
     val splashProgress = remember { Animatable(0f) }
 
-    var activeHint by remember { mutableStateOf<HintTargetEffect?>(null) }
-    val hintPulse = remember { Animatable(0f) }
+    // Continuous smooth radar pulse when persistentHintTarget is active
+    val infinitePulse = rememberInfiniteTransition(label = "hint_radar")
+    val radarPhase by infinitePulse.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "radar_phase"
+    )
 
     val baseScale = remember(canvasWidth, canvasHeight, puzzle.width, puzzle.height) {
         if (canvasWidth <= 1f || canvasHeight <= 1f) 1f
@@ -592,10 +629,11 @@ private fun InteractiveColoringCanvas(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.hintEvents.collect { hint ->
-            activeHint = hint
+        viewModel.hintCameraEvents.collect { hint ->
             val startScale = userScale
-            val targetScale = max(userScale, 3.8f).coerceAtMost(7f)
+            // Zoom closer automatically for small regions so user can tap effortlessly
+            val desiredScale = if (hint.radius < 10f) 5.5f else 4.2f
+            val targetScale = max(userScale, desiredScale).coerceAtMost(8.5f)
             val unscaledX = baseLeft + hint.targetX * baseScale
             val unscaledY = baseTop + hint.targetY * baseScale
             val targetPan = clampPan(
@@ -607,29 +645,18 @@ private fun InteractiveColoringCanvas(
             )
             val startPan = panOffset
 
-            launch {
-                val anim = Animatable(0f)
-                anim.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing)) {
-                    val t = value
-                    userScale = startScale + (targetScale - startScale) * t
-                    panOffset = Offset(
-                        x = startPan.x + (targetPan.x - startPan.x) * t,
-                        y = startPan.y + (targetPan.y - startPan.y) * t
-                    )
-                }
-            }
-            launch {
-                hintPulse.snapTo(0f)
-                repeat(3) {
-                    hintPulse.snapTo(0f)
-                    hintPulse.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
-                }
-                activeHint = null
+            val anim = Animatable(0f)
+            anim.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing)) {
+                val t = value
+                userScale = startScale + (targetScale - startScale) * t
+                panOffset = Offset(
+                    x = startPan.x + (targetPan.x - startPan.x) * t,
+                    y = startPan.y + (targetPan.y - startPan.y) * t
+                )
             }
         }
     }
 
-    // Pre-measure numbers 1..N once for 60fps Canvas rendering
     val textMeasurer = rememberTextMeasurer()
     val normalLayouts = remember(puzzle.colorCount) {
         List(puzzle.colorCount) { idx ->
@@ -637,9 +664,9 @@ private fun InteractiveColoringCanvas(
                 text = (idx + 1).toString(),
                 style = TextStyle(
                     fontFamily = OutfitFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 10.sp,
-                    color = Color(0xFF334155)
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.5.sp,
+                    color = Color(0xFF1E293B)
                 )
             )
         }
@@ -651,7 +678,7 @@ private fun InteractiveColoringCanvas(
                 style = TextStyle(
                     fontFamily = OutfitFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = Color(0xFF1E1B4B)
                 )
             )
@@ -672,7 +699,7 @@ private fun InteractiveColoringCanvas(
                     onDoubleTap = { tapOffset ->
                         val startScale = userScale
                         val startPan = panOffset
-                        val targetScale = if (userScale > 1.8f) 1f else 2.8f
+                        val targetScale = if (userScale > 1.8f) 1f else 3.0f
                         val targetPan = if (targetScale == 1f) {
                             Offset.Zero
                         } else {
@@ -731,7 +758,6 @@ private fun InteractiveColoringCanvas(
                 .fillMaxSize()
                 .testTag("coloring_canvas")
         ) {
-            // Read renderVersion so Compose always invalidates when pixels update
             @Suppress("UNUSED_VARIABLE")
             val versionTick = state.renderVersion
 
@@ -743,7 +769,6 @@ private fun InteractiveColoringCanvas(
                 height = (bottomRight.y - topLeft.y).roundToInt().coerceAtLeast(1)
             )
 
-            // Drop shadow paper backing
             drawRect(
                 color = Color.Black.copy(alpha = 0.08f),
                 topLeft = Offset(topLeft.x + 6f, topLeft.y + 8f),
@@ -758,7 +783,7 @@ private fun InteractiveColoringCanvas(
                 filterQuality = FilterQuality.Low
             )
 
-            // Crisp vector number labels for unfilled regions
+            // High-visibility vector number labels with soft translucent pill halos
             if (!state.showOriginalPeek) {
                 val scaleFactor = baseScale * userScale
                 val filled = state.filledRegions
@@ -767,7 +792,7 @@ private fun InteractiveColoringCanvas(
                     if (filled[region.id]) continue
 
                     val isActive = region.colorIndex == activeColorIdx
-                    val minDiameter = if (isActive) 8.5f else 15f
+                    val minDiameter = if (isActive) 5.5f else 10.5f
                     if (region.radius * 2f * scaleFactor < minDiameter) continue
 
                     val pt = imageToScreen(region.labelX, region.labelY)
@@ -780,10 +805,29 @@ private fun InteractiveColoringCanvas(
                     } else {
                         normalLayouts[region.colorIndex]
                     }
-                    val drawPos = Offset(
-                        x = pt.x - layout.size.width / 2f,
-                        y = pt.y - layout.size.height / 2f
+                    val lw = layout.size.width.toFloat()
+                    val lh = layout.size.height.toFloat()
+                    val drawPos = Offset(x = pt.x - lw / 2f, y = pt.y - lh / 2f)
+
+                    // Pill halo keeps number razor-sharp over stripes & line-art borders
+                    val padX = if (isActive) 5f else 3.5f
+                    val padY = if (isActive) 2.5f else 1.5f
+                    drawRoundRect(
+                        color = if (isActive) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.72f),
+                        topLeft = Offset(drawPos.x - padX, drawPos.y - padY),
+                        size = Size(lw + padX * 2f, lh + padY * 2f),
+                        cornerRadius = CornerRadius(10f, 10f)
                     )
+                    if (isActive) {
+                        drawRoundRect(
+                            color = Color(0xFF4338CA).copy(alpha = 0.45f),
+                            topLeft = Offset(drawPos.x - padX, drawPos.y - padY),
+                            size = Size(lw + padX * 2f, lh + padY * 2f),
+                            cornerRadius = CornerRadius(10f, 10f),
+                            style = Stroke(width = 1.5f)
+                        )
+                    }
+
                     drawText(textLayoutResult = layout, topLeft = drawPos)
                 }
             }
@@ -793,33 +837,46 @@ private fun InteractiveColoringCanvas(
                 val p = splashProgress.value
                 val pt = imageToScreen(splash.x, splash.y)
                 drawCircle(
-                    color = splash.color.copy(alpha = (1f - p) * 0.7f),
+                    color = splash.color.copy(alpha = (1f - p) * 0.75f),
                     radius = (18f + 56f * p),
                     center = pt,
                     style = Stroke(width = 4.5f * (1f - p * 0.5f))
                 )
             }
 
-            // Hint beacon ring
-            activeHint?.let { hint ->
-                val p = hintPulse.value
-                val pt = imageToScreen(hint.targetX, hint.targetY)
-                drawCircle(
-                    color = Color(0xFFE11D48).copy(alpha = (1f - p) * 0.9f),
-                    radius = 18f + p * 44f,
-                    center = pt,
-                    style = Stroke(width = 5f)
-                )
-                drawCircle(
-                    color = Color(0xFFF59E0B).copy(alpha = 0.85f),
-                    radius = 12f,
-                    center = pt,
-                    style = Stroke(width = 3f)
-                )
+            // Persistent radar crosshair beacon until region is colored
+            state.persistentHintTarget?.let { hint ->
+                if (!state.showOriginalPeek) {
+                    val pt = imageToScreen(hint.targetX, hint.targetY)
+                    val p = radarPhase
+                    val outerRadius = 22f + p * 46f
+                    // Expanding outer radar wave
+                    drawCircle(
+                        color = Color(0xFFE11D48).copy(alpha = (1f - p) * 0.95f),
+                        radius = outerRadius,
+                        center = pt,
+                        style = Stroke(width = 5f)
+                    )
+                    // Steady inner precision ring
+                    drawCircle(
+                        color = Color(0xFFF59E0B),
+                        radius = 18f,
+                        center = pt,
+                        style = Stroke(width = 3.5f)
+                    )
+                    // Crosshair ticks pointing straight at the region
+                    val tickInner = 23f
+                    val tickOuter = 36f
+                    val tickColor = Color(0xFFE11D48)
+                    drawLine(tickColor, Offset(pt.x - tickOuter, pt.y), Offset(pt.x - tickInner, pt.y), strokeWidth = 4f, cap = StrokeCap.Round)
+                    drawLine(tickColor, Offset(pt.x + tickInner, pt.y), Offset(pt.x + tickOuter, pt.y), strokeWidth = 4f, cap = StrokeCap.Round)
+                    drawLine(tickColor, Offset(pt.x, pt.y - tickOuter), Offset(pt.x, pt.y - tickInner), strokeWidth = 4f, cap = StrokeCap.Round)
+                    drawLine(tickColor, Offset(pt.x, pt.y + tickInner), Offset(pt.x, pt.y + tickOuter), strokeWidth = 4f, cap = StrokeCap.Round)
+                }
             }
         }
 
-        // Right-side floating tools (Hint + Fit Screen)
+        // Right-side floating tools (Fit Screen + Prominent Find Target pill)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -861,19 +918,29 @@ private fun InteractiveColoringCanvas(
             }
 
             if (!state.isCompleted) {
-                SmallFloatingActionButton(
+                val remaining = state.activeRemainingCount
+                ExtendedFloatingActionButton(
                     onClick = onHintClick,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("hint_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CenterFocusStrong,
-                        contentDescription = stringResource(R.string.cd_hint)
-                    )
-                }
+                        .height(48.dp)
+                        .testTag("hint_button"),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.MyLocation,
+                            contentDescription = stringResource(R.string.cd_hint),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = if (remaining > 0) "Find · $remaining" else "Find Next",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                )
             }
         }
     }
@@ -973,7 +1040,6 @@ private fun PaletteSwatchItem(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        // Outer progress ring when selected
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokePx = if (isSelected) 3.5.dp.toPx() else 1.5.dp.toPx()
             val pad = strokePx / 2f
@@ -1052,7 +1118,6 @@ private fun CompletionCelebrationOverlay(
             .background(Color.Black.copy(alpha = 0.56f)),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle celebratory particle sparkles
         Canvas(modifier = Modifier.fillMaxSize()) {
             val colors = listOf(
                 Color(0xFFFB7185),

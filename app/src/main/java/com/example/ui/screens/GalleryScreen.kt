@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,27 +27,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.model.AnimeArtwork
 import com.example.data.model.AnimeCategory
 import com.example.data.model.ColoringDifficulty
 import com.example.data.repository.GalleryItem
@@ -84,37 +73,12 @@ fun GalleryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var selectedForSheet by remember { mutableStateOf<GalleryItem?>(null) }
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.importAnimeImage(uri) { imported ->
-                onOpenArtwork(imported.id, imported.recommendedDifficulty)
-            }
-        }
-    }
-
-    LaunchedEffect(uiState.importMessage) {
-        uiState.importMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearImportMessage()
-        }
-    }
-
-    val launchPhotoPicker = {
-        photoPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
-    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Subtle atmospheric gradient header backdrop
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -145,57 +109,21 @@ fun GalleryScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Header Section
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.gallery_headline),
-                                    style = MaterialTheme.typography.displaySmall,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Text(
-                                    text = stringResource(R.string.gallery_subtitle),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            OutlinedButton(
-                                onClick = launchPhotoPicker,
-                                enabled = !uiState.isImporting,
-                                shape = RoundedCornerShape(999.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("import_image_button")
-                            ) {
-                                if (uiState.isImporting) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AddPhotoAlternate,
-                                        contentDescription = stringResource(R.string.cd_import_image),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.import_anime_art),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
+                        Column {
+                            Text(
+                                text = stringResource(R.string.gallery_headline),
+                                style = MaterialTheme.typography.displaySmall,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = stringResource(R.string.gallery_subtitle),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
 
-                        // Stats Summary Row
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -224,7 +152,6 @@ fun GalleryScreen(
                             }
                         }
 
-                        // Category Filter Chips
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -251,12 +178,10 @@ fun GalleryScreen(
                     }
                 }
 
-                // Empty filtered category state
                 if (uiState.filteredItems.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         EmptyCategoryCard(
                             category = uiState.selectedCategory,
-                            onImportClick = launchPhotoPicker,
                             onShowAll = { viewModel.selectCategory(AnimeCategory.ALL) }
                         )
                     }
@@ -264,7 +189,6 @@ fun GalleryScreen(
                     val featuredItem = uiState.filteredItems.first()
                     val remainingItems = uiState.filteredItems.drop(1)
 
-                    // Featured Showcase Card for primary/first anime character
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         FeaturedAnimeCard(
                             item = featuredItem,
@@ -272,29 +196,15 @@ fun GalleryScreen(
                         )
                     }
 
-                    // Grid cards for additional characters
                     items(remainingItems, key = { it.artwork.id }) { item ->
                         CompactAnimeCard(
                             item = item,
-                            onClick = { selectedForSheet = item },
-                            onDelete = if (item.artwork.isUserImported) {
-                                { viewModel.deleteImportedArtwork(item.artwork.id) }
-                            } else null
+                            onClick = { selectedForSheet = item }
                         )
-                    }
-
-                    // Invitation Card for custom imports
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        ImportInviteCard(onImportClick = launchPhotoPicker)
                     }
                 }
             }
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
     }
 
     selectedForSheet?.let { item ->
@@ -365,7 +275,7 @@ private fun FeaturedAnimeCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.76f)
+                .aspectRatio(1.15f)
         ) {
             ArtworkThumbnail(
                 artwork = item.artwork,
@@ -374,7 +284,6 @@ private fun FeaturedAnimeCard(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Top badges
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -432,7 +341,6 @@ private fun FeaturedAnimeCard(
                 }
             }
 
-            // Bottom Frosted Dark Gradient Scrim + Action
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -536,8 +444,7 @@ private fun FeaturedAnimeCard(
 @Composable
 private fun CompactAnimeCard(
     item: GalleryItem,
-    onClick: () -> Unit,
-    onDelete: (() -> Unit)?
+    onClick: () -> Unit
 ) {
     val progress = item.progress
     val pct = ((progress?.progressFraction ?: 0f) * 100).toInt()
@@ -557,7 +464,7 @@ private fun CompactAnimeCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.82f)
+                    .aspectRatio(0.84f)
             ) {
                 ArtworkThumbnail(
                     artwork = item.artwork,
@@ -598,28 +505,6 @@ private fun CompactAnimeCard(
                         )
                     }
                 }
-
-                if (onDelete != null) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete imported artwork",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
             }
 
             Column(
@@ -640,52 +525,18 @@ private fun CompactAnimeCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImportInviteCard(onImportClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("import_invite_card")
-            .clickable(onClick = onImportClick),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-    ) {
-        Row(
-            modifier = Modifier.padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = CircleShape,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.AddPhotoAlternate,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+                if (hasStarted && progress != null && !progress.isCompleted) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    LinearProgressIndicator(
+                        progress = { progress.progressFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Color Your Own Anime Art",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Pick any anime illustration from your phone to convert it into a Paint-by-Number canvas.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
@@ -694,7 +545,6 @@ private fun ImportInviteCard(onImportClick: () -> Unit) {
 @Composable
 private fun EmptyCategoryCard(
     category: AnimeCategory,
-    onImportClick: () -> Unit,
     onShowAll: () -> Unit
 ) {
     Surface(
@@ -717,32 +567,20 @@ private fun EmptyCategoryCard(
                 modifier = Modifier.size(40.dp)
             )
             Text(
-                text = if (category == AnimeCategory.CUSTOM) {
-                    "No Imported Anime Pages Yet"
-                } else {
-                    "No ${category.displayName} Pages Yet"
-                },
+                text = "No ${category.displayName} Pages Yet",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Import an anime character from your device or browse all available illustrations.",
+                text = "More anime illustrations in this category are coming soon.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = onShowAll,
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text("View All")
-                }
-                Button(
-                    onClick = onImportClick,
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text("Import Image")
-                }
+            OutlinedButton(
+                onClick = onShowAll,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text("View All Characters")
             }
         }
     }

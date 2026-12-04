@@ -12,7 +12,7 @@ import java.io.FileOutputStream
 
 object PuzzleCacheManager {
     private const val MAGIC = 0x414E494D // "ANIM"
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
 
     private fun cacheFile(context: Context, artworkId: String, difficultyName: String): File {
         val dir = File(context.filesDir, "puzzle_cache")

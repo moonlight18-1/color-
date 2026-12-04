@@ -15,7 +15,6 @@ import com.example.data.model.ColoringDifficulty
 import com.example.data.repository.AnimeRepository
 import com.example.engine.PaintByNumberEngine
 import com.example.engine.PaletteEntry
-import com.example.engine.PuzzleRegion
 import com.example.engine.SegmentedPuzzle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,12 +46,16 @@ sealed interface ColoringScreenState {
         val isCompleted: Boolean,
         val showOriginalPeek: Boolean,
         val preferences: UserPreferences,
+        val persistentHintTarget: HintTargetEffect? = null,
         val wrongColorNudge: Int? = null,
         val statusBanner: String? = null,
         val renderVersion: Long = 0L
     ) : ColoringScreenState {
         val progressFraction: Float
             get() = if (totalRegions <= 0) 0f else (filledCount.toFloat() / totalRegions.toFloat()).coerceIn(0f, 1f)
+
+        val activeRemainingCount: Int
+            get() = palette.getOrNull(activeColorIndex)?.let { it.totalRegions - it.filledRegions } ?: 0
     }
 }
 
@@ -68,6 +71,7 @@ data class HintTargetEffect(
     val targetX: Float,
     val targetY: Float,
     val radius: Float,
+    val colorNumber: Int,
     val id: Long
 )
 
@@ -85,8 +89,8 @@ class ColoringViewModel(
     private val _splashEvents = MutableSharedFlow<FillSplashEffect>(extraBufferCapacity = 8)
     val splashEvents: SharedFlow<FillSplashEffect> = _splashEvents.asSharedFlow()
 
-    private val _hintEvents = MutableSharedFlow<HintTargetEffect>(extraBufferCapacity = 4)
-    val hintEvents: SharedFlow<HintTargetEffect> = _hintEvents.asSharedFlow()
+    private val _hintCameraEvents = MutableSharedFlow<HintTargetEffect>(extraBufferCapacity = 4)
+    val hintCameraEvents: SharedFlow<HintTargetEffect> = _hintCameraEvents.asSharedFlow()
 
     private val _hapticPulse = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val hapticPulse: SharedFlow<Unit> = _hapticPulse.asSharedFlow()
@@ -102,6 +106,7 @@ class ColoringViewModel(
     private var saveJob: Job? = null
     private var nudgeJob: Job? = null
     private var renderVersion = 0L
+    private var hintCycleCursor = 0
 
     init {
         viewModelScope.launch {
@@ -124,7 +129,6 @@ class ColoringViewModel(
                     ?: throw IllegalStateException("Artwork not found.")
                 currentArtwork = artwork
                 val savedProgress = repository.getProgress(artworkId)
-                // If saved progress exists with the requested difficulty, restore filled regions
                 val difficulty = ColoringDifficulty.fromName(difficultyName)
                 currentDifficulty = difficulty
 
@@ -158,6 +162,7 @@ class ColoringViewModel(
     private fun refreshCanvasAndState(
         activeColorIdx: Int,
         showOriginalPeek: Boolean = (_state.value as? ColoringScreenState.Ready)?.showOriginalPeek ?: false,
+        persistentHintTarget: HintTargetEffect? = (_state.value as? ColoringScreenState.Ready)?.persistentHintTarget,
         wrongColorNudge: Int? = null,
         statusBanner: String? = null
     ) {
@@ -194,6 +199,7 @@ class ColoringViewModel(
             isCompleted = completed,
             showOriginalPeek = showOriginalPeek,
             preferences = currentPrefs,
+            persistentHintTarget = persistentHintTarget,
             wrongColorNudge = wrongColorNudge,
             statusBanner = statusBanner,
             renderVersion = renderVersion
@@ -203,27 +209,35 @@ class ColoringViewModel(
     fun selectColor(colorIndex: Int) {
         val s = _state.value as? ColoringScreenState.Ready ?: return
         if (colorIndex !in s.puzzle.paletteColors.indices) return
-        refreshCanvasAndState(activeColorIdx = colorIndex, wrongColorNudge = null)
+        hintCycleCursor = 0
+        refreshCanvasAndState(
+            activeColorIdx = colorIndex,
+            persistentHintTarget = null,
+            wrongColorNudge = null
+        )
     }
 
     fun onCanvasTap(imageX: Float, imageY: Float) {
         val s = _state.value as? ColoringScreenState.Ready ?: return
         if (s.showOriginalPeek) return
         val puzzle = s.puzzle
-        val px = imageX.toInt().coerceIn(0, puzzle.width - 1)
-        val py = imageY.toInt().coerceIn(0, puzzle.height - 1)
-        val regionId = puzzle.regionGrid[py * puzzle.width + px]
+        val regionId = PaintByNumberEngine.findTapTargetRegion(
+            puzzle = puzzle,
+            filledRegions = filledRegions,
+            activeColorIndex = s.activeColorIndex,
+            imageX = imageX,
+            imageY = imageY,
+            snapRadiusPx = 6
+        )
         if (regionId !in 0 until puzzle.regionCount) return
         if (filledRegions[regionId]) return
 
         val region = puzzle.regions[regionId]
         if (region.colorIndex != s.activeColorIndex) {
-            // Friendly nudge telling user which number this area uses
             triggerWrongColorNudge(region.colorIndex + 1)
             return
         }
 
-        // Fill region!
         filledRegions[regionId] = true
         undoStack.addLast(regionId)
         if (undoStack.size > 150) undoStack.removeFirst()
@@ -240,19 +254,23 @@ class ColoringViewModel(
             )
         )
 
+        val clearedHint = if (s.persistentHintTarget?.regionId == regionId) null else s.persistentHintTarget
+
         var nextColorIdx = s.activeColorIndex
         var banner: String? = null
         val updatedEntries = buildPaletteEntries(puzzle, filledRegions)
         if (currentPrefs.autoSwitchColor && updatedEntries[s.activeColorIndex].isCompleted) {
             val next = findFirstIncompleteColorIndex(puzzle, filledRegions)
             if (next != s.activeColorIndex) {
-                banner = "Color #${s.activeColorIndex + 1} finished! Switched to #${next + 1}"
+                banner = "Color #${s.activeColorIndex + 1} complete! Switched to #${next + 1}"
                 nextColorIdx = next
+                hintCycleCursor = 0
             }
         }
 
         refreshCanvasAndState(
             activeColorIdx = nextColorIdx,
+            persistentHintTarget = if (nextColorIdx != s.activeColorIndex) null else clearedHint,
             wrongColorNudge = null,
             statusBanner = banner
         )
@@ -286,7 +304,7 @@ class ColoringViewModel(
         if (lastRegionId in filledRegions.indices) {
             filledRegions[lastRegionId] = false
             val targetColor = s.puzzle.regions[lastRegionId].colorIndex
-            refreshCanvasAndState(activeColorIdx = targetColor)
+            refreshCanvasAndState(activeColorIdx = targetColor, persistentHintTarget = null)
             scheduleSaveProgress()
         }
     }
@@ -295,28 +313,48 @@ class ColoringViewModel(
         val s = _state.value as? ColoringScreenState.Ready ?: return
         val puzzle = s.puzzle
         var targetColor = s.activeColorIndex
-        var candidate: PuzzleRegion? = puzzle.regions.firstOrNull {
-            !filledRegions[it.id] && it.colorIndex == targetColor
-        }
-        if (candidate == null) {
+        var candidates = puzzle.regions
+            .filter { !filledRegions[it.id] && it.colorIndex == targetColor }
+            .sortedBy { it.pixelCount }
+
+        if (candidates.isEmpty()) {
             targetColor = findFirstIncompleteColorIndex(puzzle, filledRegions)
-            candidate = puzzle.regions.firstOrNull {
-                !filledRegions[it.id] && it.colorIndex == targetColor
-            }
+            candidates = puzzle.regions
+                .filter { !filledRegions[it.id] && it.colorIndex == targetColor }
+                .sortedBy { it.pixelCount }
+            hintCycleCursor = 0
         }
-        val region = candidate ?: return
-        if (targetColor != s.activeColorIndex) {
-            refreshCanvasAndState(activeColorIdx = targetColor)
-        }
-        _hintEvents.tryEmit(
-            HintTargetEffect(
-                regionId = region.id,
-                targetX = region.labelX,
-                targetY = region.labelY,
-                radius = region.radius,
-                id = System.nanoTime()
-            )
+        if (candidates.isEmpty()) return
+
+        val chosen = candidates[hintCycleCursor % candidates.size]
+        hintCycleCursor++
+
+        val hintEffect = HintTargetEffect(
+            regionId = chosen.id,
+            targetX = chosen.labelX,
+            targetY = chosen.labelY,
+            radius = chosen.radius,
+            colorNumber = targetColor + 1,
+            id = System.nanoTime()
         )
+
+        if (targetColor != s.activeColorIndex) {
+            refreshCanvasAndState(
+                activeColorIdx = targetColor,
+                persistentHintTarget = hintEffect,
+                statusBanner = "Located #${targetColor + 1} (${candidates.size} left)"
+            )
+        } else {
+            _state.value = s.copy(persistentHintTarget = hintEffect)
+        }
+        _hintCameraEvents.tryEmit(hintEffect)
+    }
+
+    fun clearHintTarget() {
+        val s = _state.value as? ColoringScreenState.Ready ?: return
+        if (s.persistentHintTarget != null) {
+            _state.value = s.copy(persistentHintTarget = null)
+        }
     }
 
     fun toggleOriginalPeek(show: Boolean) {
@@ -337,10 +375,10 @@ class ColoringViewModel(
     }
 
     fun restartCanvas() {
-        val puzzle = currentPuzzle ?: return
         filledRegions.fill(false)
         undoStack.clear()
-        refreshCanvasAndState(activeColorIdx = 0)
+        hintCycleCursor = 0
+        refreshCanvasAndState(activeColorIdx = 0, persistentHintTarget = null)
         viewModelScope.launch {
             repository.saveProgress(
                 artwork = currentArtwork ?: return@launch,
@@ -359,7 +397,7 @@ class ColoringViewModel(
     private fun scheduleSaveProgress() {
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
-            delay(450)
+            delay(400)
             persistNow()
         }
     }

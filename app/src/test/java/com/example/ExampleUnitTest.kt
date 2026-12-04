@@ -11,17 +11,20 @@ import org.junit.Test
 class ExampleUnitTest {
 
     @Test
-    fun `catalog contains initial rainy sailor anime artwork`() {
-        val artwork = AnimeCatalog.findById("anime_01_rainy_sailor")
-        assertNotNull(artwork)
-        assertEquals("Rainy Day Sailor", artwork?.title)
-        assertEquals("anime_pages/01_rainy_sailor.png", artwork?.assetPath)
+    fun `catalog contains both anime artworks`() {
+        val sailor = AnimeCatalog.findById("anime_01_rainy_sailor")
+        val wisteria = AnimeCatalog.findById("anime_02_wisteria_water")
+        assertNotNull(sailor)
+        assertNotNull(wisteria)
+        assertEquals("anime_pages/01_rainy_sailor.png", sailor?.assetPath)
+        assertEquals("anime_pages/02_wisteria_water.png", wisteria?.assetPath)
     }
 
     @Test
-    fun `difficulty presets have ascending color counts`() {
-        assertTrue(ColoringDifficulty.RELAXED.colorCount < ColoringDifficulty.CLASSIC.colorCount)
-        assertTrue(ColoringDifficulty.CLASSIC.colorCount < ColoringDifficulty.MASTER.colorCount)
+    fun `difficulty presets have upgraded ascending color counts`() {
+        assertEquals(20, ColoringDifficulty.RELAXED.colorCount)
+        assertEquals(30, ColoringDifficulty.CLASSIC.colorCount)
+        assertEquals(45, ColoringDifficulty.MASTER.colorCount)
     }
 
     @Test
@@ -29,9 +32,9 @@ class ExampleUnitTest {
         val grid = intArrayOf(0, 0, 1, 2, 1, 0)
         val (offsets, indices) = PaintByNumberEngine.buildCsr(grid, 3)
         assertEquals(0, offsets[0])
-        assertEquals(3, offsets[1]) // 3 pixels in region 0
-        assertEquals(5, offsets[2]) // 2 pixels in region 1
-        assertEquals(6, offsets[3]) // 1 pixel in region 2
+        assertEquals(3, offsets[1])
+        assertEquals(5, offsets[2])
+        assertEquals(6, offsets[3])
         assertEquals(6, indices.size)
     }
 

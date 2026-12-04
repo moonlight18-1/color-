@@ -18,7 +18,8 @@ data class ArtworkProgressEntity(
     val filledCount: Int,
     val isCompleted: Boolean,
     val thumbnailPath: String?,
-    val lastUpdatedAt: Long
+    val lastUpdatedAt: Long,
+    val engineVersion: Int = 2
 ) {
     val progressFraction: Float
         get() = if (totalRegions <= 0) 0f else (filledCount.toFloat() / totalRegions.toFloat()).coerceIn(0f, 1f)
