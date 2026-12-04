@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">AnimeColor</string>
+    <string name="nav_gallery">Gallery</string>
+    <string name="nav_my_works">My Works</string>
+    <string name="gallery_headline">Anime Studio</string>
+    <string name="gallery_subtitle">Tap an illustration to paint by number</string>
+    <string name="import_anime_art">Import Image</string>
+    <string name="difficulty_relaxed">Relaxed (16)</string>
+    <string name="difficulty_classic">Classic (24)</string>
+    <string name="difficulty_master">Master (36)</string>
+    <string name="start_coloring">Start Coloring</string>
+    <string name="continue_coloring">Continue</string>
+    <string name="completed_badge">Completed</string>
+    <string name="hint_action">Locate Region</string>
+    <string name="undo_action">Undo</string>
+    <string name="reset_zoom">Fit Screen</string>
+    <string name="auto_switch_label">Auto-Next Color</string>
+    <string name="empty_works_title">No works in progress yet</string>
+    <string name="empty_works_subtitle">Pick an anime character from the Gallery or import your own image to begin painting.</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_hint">Find next unfilled region</string>
+    <string name="cd_undo">Undo last filled region</string>
+    <string name="cd_reset_zoom">Reset zoom and pan</string>
+    <string name="cd_preview_toggle">Toggle original reference preview</string>
+    <string name="cd_import_image">Import custom anime image from gallery</string>
+    <string name="cd_restart">Restart coloring page</string>
+</resources>
